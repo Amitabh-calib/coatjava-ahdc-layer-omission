@@ -142,7 +142,8 @@ public class RungeKutta4 {
 		double dedx = material.getEloss(mom/1000, mass/1000, charge) * 1000;//Momentum, mass input in GeV, output in GeV/cm, converted to MeV/cm
 		double DeltaE = dedx * h;
 
-		stepper.dEdx += DeltaE;
+		checkEnergy(mom, mass, this.stepper.direction ? E - DeltaE : E + DeltaE);
+        stepper.dEdx += DeltaE;
 		
 		double mom_prim;
 		if (this.stepper.direction) mom_prim = Math.sqrt((E - DeltaE) * (E - DeltaE) - mass * mass);
@@ -152,4 +153,10 @@ public class RungeKutta4 {
 		yIn[4] *= mom_prim / mom;
 		yIn[5] *= mom_prim / mom;
 	}
+
+    static void checkEnergy(double p, double mass, double next) {
+        if (!(p > 0) || !Double.isFinite(p) || !Double.isFinite(next) || next < mass
+            || !Double.isFinite(next*next - mass*mass) || next*next - mass*mass < 0)
+            throw new ArithmeticException("AHDC energy domain: p=" + p + " mass=" + mass + " E_next=" + next);
+    }
 }

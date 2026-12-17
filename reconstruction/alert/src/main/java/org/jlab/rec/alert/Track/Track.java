@@ -36,6 +36,65 @@ public class Track {
 	private double p_drift = 0;  ///< momentum in the drift region (MeV)
 	private double path    = 0;  ///< length of the track (mm)
 
+	// Execution status only: this is not a physics-quality decision or a new fit.
+	// 0 = not completed/attempted, 1 = completed, -1 = failed.
+	private int driftFitStatus = 0;
+	private String driftFitFailureReason = "";
+	private int atofProjectionStatus = 0;
+	private String atofProjectionFailureReason = "";
+
+	public int getDriftFitStatus() { return driftFitStatus; }
+	public String getDriftFitFailureReason() { return driftFitFailureReason; }
+	public int getAtofProjectionStatus() { return atofProjectionStatus; }
+	public String getAtofProjectionFailureReason() { return atofProjectionFailureReason; }
+
+	/** Begin one ordinary pass; retain its existing input state and covariance. */
+	public void beginDriftFit() {
+		driftFitStatus = 0;
+		driftFitFailureReason = "";
+		atofProjectionStatus = 0;
+		atofProjectionFailureReason = "";
+		clearAtofProjection();
+	}
+
+	public void completeDriftFit() { driftFitStatus = 1; }
+	public void completeAtofProjection() { atofProjectionStatus = 1; }
+
+	private void clearAtofProjection() {
+		ATOF_S1_stepper = null;
+		ATOF_S2_stepper = null;
+		ATOF_S3_stepper = null;
+		ATOF_region = 0;
+	}
+
+	/** Keep the parent and its hits, but never publish a seed/partial state as a fit. */
+	public void failDriftFit(String reason) {
+		driftFitStatus = -1;
+		driftFitFailureReason = reason;
+		x0 = y0 = z0 = px0 = py0 = pz0 = Double.NaN;
+		chi2 = sum_residuals = path = p_drift = dEdx = Double.NaN;
+		if (errorCovarianceMatrix != null) {
+			errorCovarianceMatrix = errorCovarianceMatrix.copy();
+			for (int row = 0; row < errorCovarianceMatrix.getRowDimension(); row++) {
+				for (int col = 0; col < errorCovarianceMatrix.getColumnDimension(); col++) {
+					errorCovarianceMatrix.setEntry(row, col, Double.NaN);
+				}
+			}
+		}
+		for (Hit hit : candidate.getHits()) {
+			hit.setResidual(Double.NaN);
+			hit.setResidual_LR(Double.NaN);
+		}
+		clearAtofProjection();
+	}
+
+	/** Optional projection failure does not erase a completed drift fit. */
+	public void failAtofProjection(String reason) {
+		atofProjectionStatus = -1;
+		atofProjectionFailureReason = reason;
+		// Preserve earlier, completed surfaces; beginDriftFit already cleared stale ones.
+	}
+
 	public Track(TrackCandidate candidate) {
 		this.candidate = candidate;
 	}

@@ -206,7 +206,7 @@ public class HelixFitJava {
 
 
 	  //-------------------------------------------------------------------------
-	  void rwfthc(int npt,                      double rf[],
+	  double[] rwfthc(int npt,                      double rf[],
 	    double pf[],  double wfi[],  
 	    double zf[],  double wzf[],  
 	    int iopt, 
@@ -245,8 +245,8 @@ public class HelixFitJava {
 	    //                    +ve if axis encircled;
 	    //              [4] = z0           [cm]    z position at r=d0;
 	    // ee0[15]:     Inverse of error matrix in triangular form;
-	    // ch2ph:       chi squared = Sum(phi deviations / errors)^2;
-	    // ch2z:        chi squared = Sum(z   deviations / errors)^2;
+	    // return[0]:   ch2ph, chi squared = Sum(phi deviations / errors)^2;
+	    // return[1]:   ch2z, chi squared = Sum(z   deviations / errors)^2;
 	    // del:         Unknown;
 	    // delz:        Unknown.
 
@@ -297,12 +297,12 @@ public class HelixFitJava {
 	    if (npt <= 2) 
 	    {
 	      LOGGER.finest("BonusHelixFit::rwfthc(): Cannot fit less than 3 points; exiting.");  
-	      return;
+	      return new double[]{ch2ph, ch2z};
 	    }
 	    if (npt > MAX_HITS_ON_CHAIN) 
 	    {
 	      LOGGER.log(Level.FINEST, "BonusHelixFit::rwfthc(): Cannot fit more than {0} points; exiting.", MAX_HITS_ON_CHAIN);
-	      return;
+	      return new double[]{ch2ph, ch2z};
 	    }
 	    for(i=0; i<npt; i++) 
 	    {
@@ -402,7 +402,7 @@ public class HelixFitJava {
 	    x1 = xd*g1 - yd*h;
 	    y1 = yd*f1 - xd*h;
 	    det = f1*g1 - h2;   den2 = 1.0/(x1*x1 + y1*y1 + gam*det*det);
-	    if (den2 <= 0.0) {ch2ph = 1.0E+30; ch2z = 1.0E+30; return;}
+	    if (den2 <= 0.0) {ch2ph = 1.0E+30; ch2z = 1.0E+30; return new double[]{ch2ph, ch2z};}
 	    den = Math.sqrt(den2); cur = det*den + 0.0000000001;
 	    alf = -(xm*det + x1)*den;
 	    bet = -(ym*det + y1)*den;
@@ -414,7 +414,7 @@ public class HelixFitJava {
 	    sst = 1.0;
 	    if (asym<0.0) sst = -1.0;
 	    rr0 = sst*cur;
-	    if((alf*alf + bet*bet) <= 0.0) {ch2ph = 1.0E+30; ch2z = 1.0E+30; return;}
+	    if((alf*alf + bet*bet) <= 0.0) {ch2ph = 1.0E+30; ch2z = 1.0E+30; return new double[]{ch2ph, ch2z};}
 	    sa2b2 = 1.0/(Math.sqrt(alf*alf + bet*bet));
 	    dd0 = (1.0 - 1.0/sa2b2)/cur;
 	    phic = Math.asin(alf*sa2b2) + PIBY2;
@@ -574,7 +574,7 @@ public class HelixFitJava {
 	      chi2_here = ch2ph + ch2z;
 	    }
 
-	    if (iopt < 2) return;
+	    if (iopt < 2) return new double[]{ch2ph, ch2z};
 
 
 	    // ----- Calculation of the error matrix -------
@@ -620,7 +620,7 @@ public class HelixFitJava {
 	    } // End of for(i...)
 
 
-	    if (iopt < 3) return;
+	    if (iopt < 3) return new double[]{ch2ph, ch2z};
 
 
 	    // --------------- Newton's next guess
@@ -662,7 +662,7 @@ public class HelixFitJava {
 	    }
 
 	    if (chi1 < chi2_here) { for(i=0; i<5; i++) vv0[i] = vv1[i]; }
-	    return;
+	    return new double[]{ch2ph, ch2z};
 	  }
 	  
 	  void CorrHelixRPhi(double Rho, double Phi)
@@ -816,11 +816,8 @@ public class HelixFitJava {
 	    {// r,phi,z coordinate
 
 	      rf[jj] = Math.sqrt(Math.pow(szPos[jj][0],2)+Math.pow(szPos[jj][1],2));
-	      pf[jj] = Math.atan(szPos[jj][1]/szPos[jj][0]); //phi angle
-	      if(szPos[jj][1]>0 && szPos[jj][0]<0) pf[jj] +=PI;
-	      if(szPos[jj][1]<0 && szPos[jj][0]<0) pf[jj] +=PI;
-	      if(szPos[jj][1]<0 && szPos[jj][0]>0) pf[jj] +=2*PI;
-	      if(pf[jj]>2*PI)    pf[jj] -=2*PI;
+	      pf[jj] = Math.atan2(szPos[jj][1], szPos[jj][0]); // phi angle, including axes
+	      if (pf[jj] < 0.0) pf[jj] += 2*PI;
 	      zf[jj] = szPos[jj][2];
 	      wfi[jj]= 1.0;
 	      wzf[jj]= 1.0;
@@ -838,7 +835,9 @@ public class HelixFitJava {
 	    }
 	    iopt=1; /* tells rwfthl what kind of fit to do */
 
-	    rwfthc(npt,rf,pf,wfi,zf,wzf,iopt,vv0,ee0,ch2ph,ch2z,del,delz);
+	    double[] returnedChi2 = rwfthc(npt,rf,pf,wfi,zf,wzf,iopt,vv0,ee0,ch2ph,ch2z,del,delz);
+	    ch2ph = returnedChi2[0];
+	    ch2z = returnedChi2[1];
 	    /*
 	    OUTPUT:      VV0 = 1/R*CHARGE   POS. IF CLOCKWISE
 	    C                  TAN(LAMBDA)  {=DZ/DS}TAN(ANGLE TO X,Y PLANE)
@@ -912,12 +911,8 @@ public class HelixFitJava {
 		for (jj = 0; jj < npt; jj++) {
 			// r,phi,z coordinate
 			rf[jj] = Math.sqrt(szPos[jj][0]*szPos[jj][0] + szPos[jj][1]*szPos[jj][1]);
-			pf[jj] = Math.atan(szPos[jj][1]/szPos[jj][0]); //phi angle
-
-			if (szPos[jj][1] > 0 && szPos[jj][0] < 0) pf[jj] += PI;
-			if (szPos[jj][1] < 0 && szPos[jj][0] < 0) pf[jj] += PI;
-			if (szPos[jj][1] < 0 && szPos[jj][0] > 0) pf[jj] += 2*PI;
-			if (pf[jj] > 2*PI) pf[jj] -= 2*PI;
+			pf[jj] = Math.atan2(szPos[jj][1], szPos[jj][0]); // phi angle, including axes
+			if (pf[jj] < 0.0) pf[jj] += 2*PI;
 
 			zf[jj] = szPos[jj][2];
 
@@ -940,7 +935,9 @@ public class HelixFitJava {
 		}
 
 		iopt = 1;
-		rwfthc(npt, rf, pf, wfi, zf, wzf, iopt, vv0, ee0, ch2ph, ch2z, del, delz);
+		double[] returnedChi2 = rwfthc(npt, rf, pf, wfi, zf, wzf, iopt, vv0, ee0, ch2ph, ch2z, del, delz);
+		ch2ph = returnedChi2[0];
+		ch2z = returnedChi2[1];
 
 		// --- same reconstruction as original helix_fit ---
 		Rho  = 1.0 / vv0[0];
@@ -1093,13 +1090,13 @@ public class HelixFitJava {
 
 	  public HelixFitObject helix_fit_with_doca_selection(List<DocaCluster> docaClusters,
 														int fit_track_to_beamline) {
-		return helix_fit_with_doca_selection(docaClusters, fit_track_to_beamline, false);
+		return helix_fit_with_doca_selection(docaClusters, fit_track_to_beamline, true);
 	}
 
 	/**
-	 * The diagnostic fitter opts into degree-normalized fallback angles, as
-	 * required by HelixFitObject's momentum getters. The existing two-argument
-	 * entry point keeps its historical fallback behavior for ordinary tracking.
+	 * All returned angles use degrees, as required by HelixFitObject's momentum
+	 * getters. The boolean parameter is retained for source compatibility;
+	 * fallback units are now consistent for both entry points.
 	 */
 	public HelixFitObject helix_fit_with_doca_selection(List<DocaCluster> docaClusters,
 			int fit_track_to_beamline, boolean normalizeFallbackAngles) {
@@ -1128,9 +1125,7 @@ public class HelixFitJava {
 				szPos[i][1] = dc.get_Y();
 				szPos[i][2] = dc.get_Z();
 			}
-			return normalizeFallbackAngles
-					? HelixFitWeighted(n, szPos, null, fit_track_to_beamline)
-					: helix_fit_weighted(n, szPos, null, fit_track_to_beamline);
+			return HelixFitWeighted(n, szPos, null, fit_track_to_beamline);
 		}
 
 		// sort layers to get inner/outer and in-between
@@ -1152,9 +1147,7 @@ public class HelixFitJava {
 				szPos[i][1] = dc.get_Y();
 				szPos[i][2] = dc.get_Z();
 			}
-			return normalizeFallbackAngles
-					? HelixFitWeighted(n, szPos, null, fit_track_to_beamline)
-					: helix_fit_weighted(n, szPos, null, fit_track_to_beamline);
+			return HelixFitWeighted(n, szPos, null, fit_track_to_beamline);
 		}
 
 		// ---------------------- scan all (inner, outer) combinations ----------------------
@@ -1257,9 +1250,7 @@ public class HelixFitJava {
 				szPos[i][1] = dc.get_Y();
 				szPos[i][2] = dc.get_Z();
 			}
-			return normalizeFallbackAngles
-					? HelixFitWeighted(n, szPos, null, fit_track_to_beamline)
-					: helix_fit_weighted(n, szPos, null, fit_track_to_beamline);
+			return HelixFitWeighted(n, szPos, null, fit_track_to_beamline);
 		}
 
 		// ----------------------  4 points from best combination，then use original helix_fit ----------------------

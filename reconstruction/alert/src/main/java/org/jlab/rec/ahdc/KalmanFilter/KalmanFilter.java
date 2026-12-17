@@ -52,8 +52,7 @@ public class KalmanFilter {
 
 	public void propagation(ArrayList<Track> tracks, final double magfield, boolean IsMC) {
 
-		try {
-			counter++;
+		counter++;
 
 			// Initialization ---------------------------------------------------------------------
 			final int         numberOfVariables = 6;
@@ -63,6 +62,9 @@ public class KalmanFilter {
 
             // Loop over tracks
 			for (Track track : tracks) {
+				track.beginDriftFit();
+				ATOF_hits_predicted.remove(track.get_trackId());
+				try {
 			    /// Initialize state vector
 			    double x0  = 0.0;
 			    double y0  = 0.0;
@@ -72,6 +74,7 @@ public class KalmanFilter {
 			    double pz0 = track.get_pz();
 
 			    double[]     y   = new double[]{x0, y0, z0, px0, py0, pz0};
+				requireFiniteState(y, "ordinary input state");
 
 			    /// Read list of hits
 				RadialKFHit beam_hit = track.getBeamlineHit();
@@ -135,6 +138,7 @@ public class KalmanFilter {
 
 				/// Output: position and momentum
 			    RealVector x_out = TrackFitter.getStateEstimationVector();
+				requireFiniteState(x_out.toArray(), "ordinary fitted state");
 			    track.setPositionAndMomentumVec(x_out.toArray());
 				track.setErrorCovarianceMatrix(TrackFitter.getErrorCovarianceMatrix());
 
@@ -144,6 +148,7 @@ public class KalmanFilter {
 				// Forward propagation in AHDC
 			    for (Hit hit : AHDC_hits) {
                     PostFitPropagator.predict(hit, true);
+					requireFiniteState(PostFitPropagator.getStateEstimationVector().toArray(), "AHDC residual propagation");
 					hit.setResidual(PostFitPropagator.residual(hit)); // output: residual
 					hit.setResidual_LR(PostFitPropagator.residual_LR(hit)); // output: residual LR
 			    }
@@ -163,10 +168,12 @@ public class KalmanFilter {
 			    track.set_chi2(chi2/(AHDC_hits.size()-3));
 			    track.set_p_drift(p_drift);
 			    track.set_path(s);
+				track.completeDriftFit();
 
 				/// At the end of the PostFit propagation towards the last layer of the AHDC
 				/// we project the track on the ATOF surface without any AI ATOF hit indication 
 				if (ATOFdet != null) {
+					try {
 					// Projection towards the ATOF surfaces
 					// R1 : radius of the lower surface of an ATOF bar
 					// R2 : radius of the upper surface of an ATOF bar = lower surface of an ATOF wedge
@@ -187,6 +194,7 @@ public class KalmanFilter {
 					RadialSurfaceKFHit hitR1 = new RadialSurfaceKFHit(R1);
 					PostFitPropagator.predict(hitR1, true);
 					Stepper stepperR1 = PostFitPropagator.getStepper();
+					requireFiniteState(stepperR1.y, "ATOF surface S1");
 					track.set_ATOF_S1_stepper(stepperR1); // to store : x,y,z, path, p in AHDC::kftrack
 					if (Math.abs(stepperR1.r() - R1) < 1.5*stepperR1.h) {
 						track.set_ATOF_region(1); // indicate if we reach this surface or not
@@ -196,6 +204,7 @@ public class KalmanFilter {
 					RadialSurfaceKFHit hitR2 = new RadialSurfaceKFHit(R2);
 					PostFitPropagator.predict(hitR2, true);
 					Stepper stepperR2 = PostFitPropagator.getStepper();
+					requireFiniteState(stepperR2.y, "ATOF surface S2");
 					track.set_ATOF_S2_stepper(stepperR2); // to store : x,y,z, path, p in AHDC::kftrack
 					if (Math.abs(stepperR2.r() - R2) < 1.5*stepperR2.h) {
 						track.set_ATOF_region(2); // indicate if we reach this surface or not
@@ -211,16 +220,33 @@ public class KalmanFilter {
 					RadialSurfaceKFHit hitR3 = new RadialSurfaceKFHit(R3);
 					PostFitPropagator.predict(hitR3, true);
 					Stepper stepperR3 = PostFitPropagator.getStepper();
+					requireFiniteState(stepperR3.y, "ATOF surface S3");
 					track.set_ATOF_S3_stepper(stepperR3); // to store : x,y,z, path, p in AHDC::kftrack
 					if (Math.abs(stepperR3.r() - R3) < 1.5*stepperR3.h) {
 						track.set_ATOF_region(3); // indicate if we reach this surface or not
 					}
 
+					track.completeAtofProjection();
+					} catch (Exception e) {
+						track.failAtofProjection(e.getClass().getSimpleName() + ": " + e.getMessage());
+						// A previously completed R2 prediction remains valid if only R3 fails.
+						LOGGER.log(Level.FINE, "ATOF projection failed for track " + track.get_trackId(), e);
+					}
 				} // end propagation towards ATOF surface
-			    
+				} catch (Exception e) {
+					track.failDriftFit(e.getClass().getSimpleName() + ": " + e.getMessage());
+					ATOF_hits_predicted.remove(track.get_trackId());
+					LOGGER.log(Level.FINE, "Kalman Filter propagation failed for track " + track.get_trackId(), e);
+				}
 			}//end of loop on track candidates
-		} catch (Exception e) {
-			LOGGER.log(Level.FINE, "Kalman Filter propagation failed...", e);
+	}
+
+	/** Detect an unavailable numerical state; no replacement fit or quality threshold. */
+	private static void requireFiniteState(double[] state, String phase) {
+		for (int i = 0; i < 6; i++) {
+			if (!Double.isFinite(state[i])) {
+				throw new IllegalStateException(phase + " has non-finite component " + i);
+			}
 		}
 	}
 	public void set_Niter(int Niter) {this.Niter = Niter;}

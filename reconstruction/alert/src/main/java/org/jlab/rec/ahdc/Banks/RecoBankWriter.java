@@ -245,6 +245,12 @@ public class RecoBankWriter {
 				bank.setFloat("atof_s1_z", row, (float) stepper_s1.y[2]);
 				bank.setFloat("atof_s1_path", row, (float) stepper_s1.sTot);
 				bank.setFloat("atof_s1_p", row, (float) stepper_s1.p());
+			} else if (track.getDriftFitStatus() < 0 || track.getAtofProjectionStatus() < 0) {
+				bank.setFloat("atof_s1_x", row, Float.NaN);
+				bank.setFloat("atof_s1_y", row, Float.NaN);
+				bank.setFloat("atof_s1_z", row, Float.NaN);
+				bank.setFloat("atof_s1_path", row, Float.NaN);
+				bank.setFloat("atof_s1_p", row, Float.NaN);
 			}
 			
 			// track projection on ATOF surface S2
@@ -255,6 +261,12 @@ public class RecoBankWriter {
 				bank.setFloat("atof_s2_z", row, (float) stepper_s2.y[2]);
 				bank.setFloat("atof_s2_path", row, (float) stepper_s2.sTot);
 				bank.setFloat("atof_s2_p", row, (float) stepper_s2.p());
+			} else if (track.getDriftFitStatus() < 0 || track.getAtofProjectionStatus() < 0) {
+				bank.setFloat("atof_s2_x", row, Float.NaN);
+				bank.setFloat("atof_s2_y", row, Float.NaN);
+				bank.setFloat("atof_s2_z", row, Float.NaN);
+				bank.setFloat("atof_s2_path", row, Float.NaN);
+				bank.setFloat("atof_s2_p", row, Float.NaN);
 			}
 			
 			// track projection on ATOF surface S3
@@ -265,6 +277,12 @@ public class RecoBankWriter {
 				bank.setFloat("atof_s3_z", row, (float) stepper_s3.y[2]);
 				bank.setFloat("atof_s3_path", row, (float) stepper_s3.sTot);
 				bank.setFloat("atof_s3_p", row, (float) stepper_s3.p());
+			} else if (track.getDriftFitStatus() < 0 || track.getAtofProjectionStatus() < 0) {
+				bank.setFloat("atof_s3_x", row, Float.NaN);
+				bank.setFloat("atof_s3_y", row, Float.NaN);
+				bank.setFloat("atof_s3_z", row, Float.NaN);
+				bank.setFloat("atof_s3_path", row, Float.NaN);
+				bank.setFloat("atof_s3_p", row, Float.NaN);
 			}
 			
 			bank.setInt("atof_region", row, track.get_ATOF_region());

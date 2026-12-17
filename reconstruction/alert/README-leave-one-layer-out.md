@@ -16,10 +16,7 @@ associations. It removes **all** hits in one SL/L group, rebuilds the seed
 using only the remaining hits, starts with a fresh covariance, and fits those
 remaining measurements with the existing native Kalman primitives.
 The diagnostic seed opts into consistent degree units on the existing
-weighted-fit fallback paths, as required by the momentum getters. The
-original two-argument seed entry point retains its existing behavior for
-normal reconstruction. A regression test checks both fallback paths and
-the legacy output.
+weighted-fit fallback paths, as required by the momentum getters. The validation branch also uses consistent degree units on ordinary fallback paths.
 The diagnostic uses 40 forward/backward iterations. Its propagation raises
 an explicit failure if the native 10,000-step limit is exhausted without
 reaching the existing closest-approach stopping condition; the normal

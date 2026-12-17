@@ -18,9 +18,20 @@ import java.util.HashMap;
 public class Propagator {
 
 	private final RungeKutta4 RK4;
+	private final boolean requireClosestApproach;
 
 	public Propagator(RungeKutta4 rungeKutta4) {
+		this(rungeKutta4, false);
+	}
+
+	/**
+	 * Optionally reject a propagation that exhausts its step budget before the
+	 * existing closest-approach stopping criterion is met. The original
+	 * constructor preserves the ordinary reconstruction's historical behavior.
+	 */
+	public Propagator(RungeKutta4 rungeKutta4, boolean requireClosestApproach) {
 		this.RK4 = rungeKutta4;
+		this.requireClosestApproach = requireClosestApproach;
 	}
     
     // Propagate the stepper toward the next hit
@@ -61,6 +72,7 @@ public class Propagator {
 
 		// Do the propagation
 		int nbStep = 0;
+		boolean reachedMinimum = false;
 		while (nbStep < maxNbOfStep) {
 			nbStep++;
 			// Save previous states
@@ -94,6 +106,7 @@ public class Propagator {
 					// the distance between the step is not so big but the distance with respect to the hit starts to increase
 					// so, go back to the previous step (the best we have) and stop the propagation
 					stepper.copyContent(prev_stepper);
+					reachedMinimum = true;
 					break;
 				}
 			}
@@ -153,6 +166,10 @@ public class Propagator {
 				
 			}
 
+		}
+		if (requireClosestApproach && !reachedMinimum) {
+			throw new IllegalStateException("Closest approach not reached within "
+					+ maxNbOfStep + " propagation steps");
 		}
 
 	}

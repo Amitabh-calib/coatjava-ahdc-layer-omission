@@ -35,6 +35,13 @@ public class Hit implements Comparable<Hit>, KFHit {
 	private double  residual_LR;
 	private int	trackId;
 
+	// Optional leave-one-layer-out diagnostic. A zero residual is a valid
+	// measurement, so unavailable values must not be represented by zero.
+	private double residualLoo = Double.NaN;
+	private double docaLoo = Double.NaN;
+	private int looFitId = 0;
+	private int looStatus = 0;
+
     //updated constructor with ADC
 	/**
 	 * 
@@ -167,6 +174,37 @@ public class Hit implements Comparable<Hit>, KFHit {
 
 	public void setResidual_LR(double resid) {
 		this.residual_LR = resid;
+	}
+
+	/**
+	 * Independent measurement/geometry copy for a diagnostic refit. Neither
+	 * residuals, use flags, nor any fitted state are carried into the new fit.
+	 */
+	public Hit copyForFit() {
+		Hit copy = new Hit(id, superLayerId, layerId, wireId, doca, raw_adc, time);
+		copy.wireLine = wireLine == null ? null : new Line3D(wireLine);
+		copy.phi = phi;
+		copy.radius = radius;
+		copy.nbOfWires = nbOfWires;
+		copy.x = x;
+		copy.y = y;
+		copy.adc = adc;
+		copy.tot = tot;
+		copy.trackId = trackId;
+		return copy;
+	}
+
+	public double getResidualLoo() { return residualLoo; }
+	public double getDocaLoo() { return docaLoo; }
+	public int getLooFitId() { return looFitId; }
+	public int getLooStatus() { return looStatus; }
+
+	/** Set the diagnostic result without changing the normal-fit residual. */
+	public void setLeaveOutResult(int fitId, int status, double predictedDoca, double residual) {
+		looFitId = fitId;
+		looStatus = status;
+		docaLoo = status == 1 ? predictedDoca : Double.NaN;
+		residualLoo = status == 1 ? residual : Double.NaN;
 	}
 
 	/** Set calibrated ToT */

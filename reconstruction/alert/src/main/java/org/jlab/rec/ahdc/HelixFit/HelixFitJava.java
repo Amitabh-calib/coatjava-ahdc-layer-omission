@@ -1093,6 +1093,16 @@ public class HelixFitJava {
 
 	  public HelixFitObject helix_fit_with_doca_selection(List<DocaCluster> docaClusters,
 														int fit_track_to_beamline) {
+		return helix_fit_with_doca_selection(docaClusters, fit_track_to_beamline, false);
+	}
+
+	/**
+	 * The diagnostic fitter opts into degree-normalized fallback angles, as
+	 * required by HelixFitObject's momentum getters. The existing two-argument
+	 * entry point keeps its historical fallback behavior for ordinary tracking.
+	 */
+	public HelixFitObject helix_fit_with_doca_selection(List<DocaCluster> docaClusters,
+			int fit_track_to_beamline, boolean normalizeFallbackAngles) {
 
 		HelixFitObject badFit = new HelixFitObject(0,0,0,0,0,0,0,0,0,9999.9);
 
@@ -1118,7 +1128,9 @@ public class HelixFitJava {
 				szPos[i][1] = dc.get_Y();
 				szPos[i][2] = dc.get_Z();
 			}
-			return helix_fit_weighted(n, szPos, null, fit_track_to_beamline);
+			return normalizeFallbackAngles
+					? HelixFitWeighted(n, szPos, null, fit_track_to_beamline)
+					: helix_fit_weighted(n, szPos, null, fit_track_to_beamline);
 		}
 
 		// sort layers to get inner/outer and in-between
@@ -1140,7 +1152,9 @@ public class HelixFitJava {
 				szPos[i][1] = dc.get_Y();
 				szPos[i][2] = dc.get_Z();
 			}
-			return helix_fit_weighted(n, szPos, null, fit_track_to_beamline);
+			return normalizeFallbackAngles
+					? HelixFitWeighted(n, szPos, null, fit_track_to_beamline)
+					: helix_fit_weighted(n, szPos, null, fit_track_to_beamline);
 		}
 
 		// ---------------------- scan all (inner, outer) combinations ----------------------
@@ -1243,7 +1257,9 @@ public class HelixFitJava {
 				szPos[i][1] = dc.get_Y();
 				szPos[i][2] = dc.get_Z();
 			}
-			return helix_fit_weighted(n, szPos, null, fit_track_to_beamline);
+			return normalizeFallbackAngles
+					? HelixFitWeighted(n, szPos, null, fit_track_to_beamline)
+					: helix_fit_weighted(n, szPos, null, fit_track_to_beamline);
 		}
 
 		// ----------------------  4 points from best combination，then use original helix_fit ----------------------

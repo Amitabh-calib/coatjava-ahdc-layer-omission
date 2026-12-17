@@ -248,6 +248,22 @@
         "name": "trackid",
         "type": "I",
         "info": "track id, is -1 if not associated to a Track"
+      }, {
+        "name": "residual_loo",
+        "type": "D",
+        "info": "doca minus fitted wire distance (mm), with all hits in this SL/L omitted; NaN when unavailable"
+      }, {
+        "name": "doca_loo",
+        "type": "D",
+        "info": "predicted wire distance (mm) from the fit omitting this SL/L; NaN when unavailable"
+      }, {
+        "name": "loo_fitid",
+        "type": "I",
+        "info": "event-local fitid in AHDC::kftrack_loo; 0 when not run"
+      }, {
+        "name": "loo_status",
+        "type": "B",
+        "info": "0 not run, 1 success, -1 no held-out hit, -2 too few retained hits, -3 seed failed, -4 fit failed, -5 prediction failed"
       }
     ]
   }, {
@@ -480,6 +496,82 @@
       "name": "atof_match",
       "type": "B",
       "info": "1 if there is a ATOF match, 0 if not"
+      }
+    ]
+  }, {
+    "name": "AHDC::kftrack_loo",
+    "group": 23000,
+    "item": 28,
+    "info": "Diagnostic Kalman refits omitting one AHDC SL/L; these are variants of a parent track, not additional physical tracks",
+    "entries": [
+      {
+        "name": "fitid",
+        "type": "I",
+        "info": "positive event-local diagnostic fit id, referenced by AHDC::hits.loo_fitid"
+      }, {
+        "name": "parenttrackid",
+        "type": "I",
+        "info": "trackid of the ordinary parent AHDC track"
+      }, {
+        "name": "superlayer",
+        "type": "B",
+        "info": "omitted superlayer number"
+      }, {
+        "name": "layer",
+        "type": "B",
+        "info": "omitted layer number within the superlayer"
+      }, {
+        "name": "status",
+        "type": "B",
+        "info": "0 not run, 1 success, -1 no held-out hit, -2 too few retained hits, -3 seed failed, -4 fit failed, -5 prediction failed"
+      }, {
+        "name": "n_hits",
+        "type": "I",
+        "info": "number of retained AHDC hit measurements"
+      }, {
+        "name": "n_omitted",
+        "type": "I",
+        "info": "number of AHDC hits omitted from the selected SL/L"
+      }, {
+        "name": "n_seed_clusters",
+        "type": "I",
+        "info": "number of retained-layer clusters used for the independent seed"
+      }, {
+        "name": "x",
+        "type": "D",
+        "info": "fitted x position (mm); NaN unless successful"
+      }, {
+        "name": "y",
+        "type": "D",
+        "info": "fitted y position (mm); NaN unless successful"
+      }, {
+        "name": "z",
+        "type": "D",
+        "info": "fitted z position (mm); NaN unless successful"
+      }, {
+        "name": "px",
+        "type": "D",
+        "info": "fitted px (MeV); NaN unless successful"
+      }, {
+        "name": "py",
+        "type": "D",
+        "info": "fitted py (MeV); NaN unless successful"
+      }, {
+        "name": "pz",
+        "type": "D",
+        "info": "fitted pz (MeV); NaN unless successful"
+      }, {
+        "name": "chi2",
+        "type": "D",
+        "info": "dimensionless reduced chi-square: sum(residual^2/variance)/(n_hits-3) over retained hits; NaN unless successful"
+      }, {
+        "name": "sum_residuals",
+        "type": "D",
+        "info": "sum of retained-hit residuals (mm); NaN unless successful"
+      }, {
+        "name": "atof_match",
+        "type": "B",
+        "info": "1 if the refit has an ATOF match, 0 if no match, -1 if the refit is unavailable"
       }
     ]
   }, {

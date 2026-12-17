@@ -22,6 +22,7 @@ import org.jlab.io.base.DataBank;
 import org.jlab.io.base.DataEvent;
 import org.jlab.io.hipo.HipoDataSource;
 import org.jlab.io.hipo.HipoDataSync;
+import org.jlab.jnp.hipo4.data.DataType;
 import org.jlab.rec.alert.TrackMatchingAI.ModelTrackMatching;
 import org.jlab.rec.alert.AIPID.ModelPrePID;
 import org.jlab.rec.alert.AIPID.ModelPostPID;
@@ -34,6 +35,7 @@ import org.jlab.rec.ahdc.DocaCluster.DocaCluster;
 import org.jlab.rec.ahdc.DocaCluster.DocaClusterRefiner;
 import org.jlab.rec.ahdc.HelixFit.HelixFitJava;
 import org.jlab.rec.ahdc.KalmanFilter.KalmanFilter;
+import org.jlab.rec.ahdc.KalmanFilter.LeaveOneLayerOutFitter;
 import org.jlab.rec.ahdc.KalmanFilter.RadialKFHit;
 import org.jlab.rec.ahdc.TrackFindingMode;
 import org.jlab.rec.ahdc.PreCluster.PreCluster;
@@ -82,6 +84,7 @@ import org.jlab.rec.alert.AIPID.PIDResult;
  *     ALERT:
  *       Mode: "AI_GNN"   # track-finding strategy; see TrackFindingMode
  *                        # (AI_MLP | CV_Distance | CV_Hough | AI_GNN)
+ *       AHDCLeaveOneLayerOut: "false" # optional eight layer-excluded refits
  * }</pre>
  *
  * @author  Whit Armstrong
@@ -125,6 +128,10 @@ public class ALERTEngine extends ReconstructionEngine {
 
     // AHDC calibration table (refreshed on run change)
     private IndexedTable ahdcAdcGainsTable;
+
+    // Expensive calibration diagnostic, explicitly opt-in. The normal KF and
+    // its physical track count remain the reference when this is enabled.
+    private boolean ahdcLeaveOneLayerOut = false;
 
     public void setB(double B) {
         this.b = B;
@@ -178,10 +185,17 @@ public class ALERTEngine extends ReconstructionEngine {
             case AI_GNN:            trackFinder = new GNNTrackFinder();      break;
         }
 
+        String leaveOutConfig = getEngineConfigString("AHDCLeaveOneLayerOut", "false");
+        if (!"true".equalsIgnoreCase(leaveOutConfig)
+                && !"false".equalsIgnoreCase(leaveOutConfig)) {
+            throw new IllegalArgumentException("ALERT.AHDCLeaveOneLayerOut must be true or false");
+        }
+        ahdcLeaveOneLayerOut = Boolean.parseBoolean(leaveOutConfig);
+
         this.registerOutputBank(
                 "AHDC::preclusters", "AHDC::clusters", "AHDC::track",
                 "AHDC::interclusters", "AHDC::docaclusters", "AHDC::ai:prediction",
-                "AHDC::mc", "AHDC::kftrack",
+                "AHDC::mc", "AHDC::kftrack", "AHDC::kftrack_loo",
                 "ALERT::projections", "ALERT::ai:projections", 
                 "ALERT::ai:prepid", "ALERT::ai:pid");
 
@@ -200,8 +214,18 @@ public class ALERTEngine extends ReconstructionEngine {
     @Override
     public boolean processDataEventUser(DataEvent event) {
 
+        // Do not pass diagnostics from an earlier reconstruction through an
+        // event that is skipped or reconstructed with this mode disabled.
+        if (event.hasBank("AHDC::kftrack_loo")) {
+            event.removeBank("AHDC::kftrack_loo");
+        }
+        clearLeaveOutHitFields(event);
         if (!event.hasBank("AHDC::adc"))
             return false;
+
+        if (ahdcLeaveOneLayerOut) {
+            requireLeaveOutSchema(event);
+        }
 
         if (!event.hasBank("RUN::config")) {
             return true;
@@ -749,6 +773,46 @@ public class ALERTEngine extends ReconstructionEngine {
         KF.set_Niter(15);
         KF.propagation(AHDC_tracks, magfield, IsMC);
 
+        // One normal fitted track stays one physical track. The additional
+        // fits are diagnostics conditional on this track's retained hits and
+        // its fixed beam/ATOF associations. Each refit rebuilds its seed and
+        // covariance without the omitted layer's measurements.
+        if (ahdcLeaveOneLayerOut) {
+            LeaveOneLayerOutFitter leaveOut = new LeaveOneLayerOutFitter(proton, 40);
+            ArrayList<LeaveOneLayerOutFitter.Result> leaveOutResults = new ArrayList<>();
+            int nextFitId = 1;
+            for (Track track : AHDC_tracks) {
+                List<LeaveOneLayerOutFitter.Result> results = leaveOut.fit(
+                        track, nextFitId, magfield, IsVertexDefined, vz_constraint);
+                nextFitId += results.size();
+                leaveOutResults.addAll(results);
+                Map<Integer, Hit> hitsById = new HashMap<>();
+                for (Hit hit : track.getHits()) hitsById.put(hit.getId(), hit);
+                for (LeaveOneLayerOutFitter.Result result : results) {
+                    // An unavailable fit carries an explicit status and NaN;
+                    // a true zero residual is never treated as a failure.
+                    for (Hit hit : track.getHits()) {
+                        if (hit.getSuperLayerId() == result.superlayer()
+                                && hit.getLayerId() == result.layer()) {
+                            hit.setLeaveOutResult(result.fitId(), result.status(),
+                                    Double.NaN, Double.NaN);
+                        }
+                    }
+                    for (LeaveOneLayerOutFitter.Residual residual : result.residuals()) {
+                        Hit hit = hitsById.get(residual.hitId());
+                        if (hit == null) {
+                            throw new IllegalStateException("Leave-out result has no parent AHDC hit");
+                        }
+                        hit.setLeaveOutResult(result.fitId(), result.status(),
+                                residual.predictedDoca(), residual.residual());
+                    }
+                }
+            }
+            if (!leaveOutResults.isEmpty()) {
+                event.appendBank(ahdcWriter.fillAHDCKFLeaveOutBank(event, leaveOutResults));
+            }
+        }
+
         /// Write the AHDC::kftrack bank in the event
         org.jlab.rec.ahdc.Banks.RecoBankWriter ahdc_writer = new org.jlab.rec.ahdc.Banks.RecoBankWriter();
         DataBank recoKFTracksBank   = ahdc_writer.fillAHDCKFTrackBank(event, AHDC_tracks);
@@ -826,6 +890,58 @@ public class ALERTEngine extends ReconstructionEngine {
             }     
         }
         return true;
+    }
+
+    private static void clearLeaveOutHitFields(DataEvent event) {
+        if (!event.hasBank("AHDC::hits")) return;
+        DataBank hits = event.getBank("AHDC::hits");
+        if (!hits.getDescriptor().hasEntries("residual_loo", "doca_loo", "loo_fitid", "loo_status")) return;
+        if (hits.getDescriptor().getProperty("type", "residual_loo") != DataType.DOUBLE.getType()
+                || hits.getDescriptor().getProperty("type", "doca_loo") != DataType.DOUBLE.getType()
+                || hits.getDescriptor().getProperty("type", "loo_fitid") != DataType.INT.getType()
+                || hits.getDescriptor().getProperty("type", "loo_status") != DataType.BYTE.getType()) return;
+        boolean changed = false;
+        for (int row = 0; row < hits.rows(); row++) {
+            if (hits.getInt("loo_fitid", row) != 0 || hits.getByte("loo_status", row) != 0
+                    || !Double.isNaN(hits.getDouble("residual_loo", row))
+                    || !Double.isNaN(hits.getDouble("doca_loo", row))) {
+                hits.setInt("loo_fitid", row, 0);
+                hits.setByte("loo_status", row, (byte) 0);
+                hits.setDouble("residual_loo", row, Double.NaN);
+                hits.setDouble("doca_loo", row, Double.NaN);
+                changed = true;
+            }
+        }
+        if (changed) {
+            event.removeBank("AHDC::hits");
+            event.appendBank(hits);
+        }
+    }
+
+    private static void requireLeaveOutSchema(DataEvent event) {
+        try {
+            DataBank hits = event.createBank("AHDC::hits", 0);
+            DataBank fits = event.createBank("AHDC::kftrack_loo", 0);
+            requireFields(hits, DataType.DOUBLE, "residual_loo", "doca_loo");
+            requireFields(hits, DataType.INT, "loo_fitid");
+            requireFields(hits, DataType.BYTE, "loo_status");
+            requireFields(fits, DataType.INT, "fitid", "parenttrackid", "n_hits", "n_omitted", "n_seed_clusters");
+            requireFields(fits, DataType.BYTE, "superlayer", "layer", "status", "atof_match");
+            requireFields(fits, DataType.DOUBLE, "x", "y", "z", "px", "py", "pz", "chi2", "sum_residuals");
+        } catch (RuntimeException ex) {
+            throw new IllegalStateException("AHDCLeaveOneLayerOut requires the matching modified "
+                    + "etc/bankdefs/hipo4/alert.json in both the event and output HIPO dictionaries", ex);
+        }
+    }
+
+    private static void requireFields(DataBank bank, DataType type, String... fields) {
+        if (bank == null) throw new IllegalStateException("Missing diagnostic bank");
+        for (String field : fields) {
+            if (!bank.getDescriptor().hasEntry(field)
+                    || bank.getDescriptor().getProperty("type", field) != type.getType()) {
+                throw new IllegalStateException("Missing or incorrectly typed diagnostic field: " + field);
+            }
+        }
     }
 
     private static int findRow(DataBank bank, String field, int value) {

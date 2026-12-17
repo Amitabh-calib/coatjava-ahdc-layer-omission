@@ -2,16 +2,19 @@ package org.jlab.rec.ahdc.Banks;
 
 import org.jlab.io.base.DataBank;
 import org.jlab.io.base.DataEvent;
+import org.jlab.jnp.hipo4.data.DataType;
 import org.jlab.rec.alert.AI.InterCluster;
 import org.jlab.rec.alert.AI.TrackPrediction;
 import org.jlab.rec.ahdc.AHDCCluster.AHDCCluster;
 import org.jlab.rec.ahdc.DocaCluster.DocaCluster;
 import org.jlab.rec.ahdc.Hit.Hit;
+import org.jlab.rec.ahdc.KalmanFilter.LeaveOneLayerOutFitter;
 import org.jlab.rec.ahdc.KalmanFilter.Stepper;
 import org.jlab.rec.ahdc.PreCluster.PreCluster;
 import org.jlab.rec.alert.Track.Track;
 
 import java.util.ArrayList;
+import java.util.List;
 
 public class RecoBankWriter {
 
@@ -19,6 +22,10 @@ public class RecoBankWriter {
 		if (hitList == null || hitList.size() == 0) return null;
 
 		DataBank bank = event.createBank("AHDC::hits", hitList.size());
+		// A fully legacy dictionary remains supported. If any diagnostic field
+		// is advertised, require the complete typed extension before writing:
+		// HIPO setters can otherwise silently leave zero values on type mismatch.
+		boolean hasLeaveOutFields = hasValidLeaveOutHitFields(bank);
 
 		for (int i = 0; i < hitList.size(); i++) {
 
@@ -33,9 +40,85 @@ public class RecoBankWriter {
 			bank.setInt("adc", i, (int) hitList.get(i).getADC());
 			bank.setDouble("timeOverThreshold", i, hitList.get(i).getToT());
 			bank.setInt("trackid", i, hitList.get(i).getTrackId());
+			if (hasLeaveOutFields) {
+				bank.setDouble("residual_loo", i, hitList.get(i).getResidualLoo());
+				bank.setDouble("doca_loo", i, hitList.get(i).getDocaLoo());
+				bank.setInt("loo_fitid", i, hitList.get(i).getLooFitId());
+				bank.setByte("loo_status", i, (byte) hitList.get(i).getLooStatus());
+			}
 		}
 
 		return bank;
+	}
+
+	/**
+	 * Write diagnostic fit variants separately from the ordinary physical-track
+	 * bank. Failed variants retain their identity and counts, with unavailable
+	 * fitted quantities written as NaN rather than a plausible zero.
+	 */
+	public DataBank fillAHDCKFLeaveOutBank(DataEvent event,
+			List<LeaveOneLayerOutFitter.Result> results) {
+		if (results == null || results.isEmpty()) return null;
+		DataBank bank = event.createBank("AHDC::kftrack_loo", results.size());
+		requireFields(bank, "AHDC::kftrack_loo", DataType.INT,
+				"fitid", "parenttrackid", "n_hits", "n_omitted", "n_seed_clusters");
+		requireFields(bank, "AHDC::kftrack_loo", DataType.BYTE,
+				"superlayer", "layer", "status", "atof_match");
+		requireFields(bank, "AHDC::kftrack_loo", DataType.DOUBLE,
+				"x", "y", "z", "px", "py", "pz", "chi2", "sum_residuals");
+		for (int row = 0; row < results.size(); row++) {
+			LeaveOneLayerOutFitter.Result result = results.get(row);
+			Track track = result.fittedTrack();
+			boolean success = result.status() == 1;
+			if (success && track == null) {
+				throw new IllegalArgumentException("Successful omitted-layer result has no fitted track");
+			}
+			bank.setInt("fitid", row, result.fitId());
+			bank.setInt("parenttrackid", row, result.trackId());
+			bank.setByte("superlayer", row, (byte) result.superlayer());
+			bank.setByte("layer", row, (byte) result.layer());
+			bank.setByte("status", row, (byte) result.status());
+			bank.setInt("n_hits", row, result.nHits());
+			bank.setInt("n_omitted", row, result.nOmitted());
+			bank.setInt("n_seed_clusters", row, result.nSeedClusters());
+			bank.setDouble("x", row, success ? track.get_X0() : Double.NaN);
+			bank.setDouble("y", row, success ? track.get_Y0() : Double.NaN);
+			bank.setDouble("z", row, success ? track.get_Z0() : Double.NaN);
+			bank.setDouble("px", row, success ? track.get_px() : Double.NaN);
+			bank.setDouble("py", row, success ? track.get_py() : Double.NaN);
+			bank.setDouble("pz", row, success ? track.get_pz() : Double.NaN);
+			bank.setDouble("chi2", row, success ? track.get_chi2() : Double.NaN);
+			bank.setDouble("sum_residuals", row, success ? track.get_sum_residuals() : Double.NaN);
+			bank.setByte("atof_match", row,
+					(byte) (success ? (track.getATOFHits().isEmpty() ? 0 : 1) : -1));
+		}
+		return bank;
+	}
+
+	private static boolean hasValidLeaveOutHitFields(DataBank bank) {
+		if (bank == null) throw new IllegalStateException("Missing AHDC::hits bank");
+		boolean anyField = false;
+		for (String field : new String[]{"residual_loo", "doca_loo", "loo_fitid", "loo_status"}) {
+			anyField |= bank.getDescriptor().hasEntry(field);
+		}
+		if (!anyField) return false;
+		requireFields(bank, "AHDC::hits", DataType.DOUBLE, "residual_loo", "doca_loo");
+		requireFields(bank, "AHDC::hits", DataType.INT, "loo_fitid");
+		requireFields(bank, "AHDC::hits", DataType.BYTE, "loo_status");
+		return true;
+	}
+
+	private static void requireFields(DataBank bank, String bankName,
+			DataType type, String... fields) {
+		if (bank == null) throw new IllegalStateException("Missing diagnostic bank: " + bankName);
+		for (String field : fields) {
+			if (!bank.getDescriptor().hasEntry(field)
+					|| bank.getDescriptor().getProperty("type", field) != type.getType()) {
+				throw new IllegalStateException("Missing or incorrectly typed diagnostic field "
+						+ bankName + "." + field
+						+ "; use the matching modified etc/bankdefs/hipo4/alert.json");
+			}
+		}
 	}
 
 	public DataBank fillPreClustersBank(DataEvent event, ArrayList<PreCluster> preClusters) {
